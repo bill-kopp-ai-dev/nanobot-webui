@@ -36,11 +36,15 @@ import {
 // ── Providers tab ─────────────────────────────────────────────────────────────
 
 const PROVIDER_ICONS: Record<string, string> = {
-  anthropic: "🟠", openai: "🟢", openrouter: "🔵", deepseek: "🐋",
+  anthropic: "🟠", openai: "🟢", openrouter: "🔵", requesty: "🧭", deepseek: "🐋",
   volcengine: "🌋", volcengine_coding_plan: "🌋", byteplus: "🟣", byteplus_coding_plan: "🟣",
   groq: "⚡", zhipu: "🧠", dashscope: "☁️",
-  vllm: "🖥️", ollama: "🦙", gemini: "💎", moonshot: "🌙", minimax: "🔮",
+  vllm: "🖥️", ollama: "🦙", gemini: "💎", moonshot: "🌙", minimax: "🔮", minimax_anthropic: "🔮",
   aihubmix: "🎛️", siliconflow: "💧", azure_openai: "🪟", custom: "⚙️",
+  bedrock: "☁️", nvidia: "🟩", longcat: "🐱", atomic_chat: "⚛️",
+  xiaomi_mimo: "📱", mistral: "🌬️", huggingface: "🤗", lm_studio: "💻",
+  ovms: "🔲", qianfan: "⛵", ant_ling: "🐜", skywork: "☀️",
+  novita: "🆕", stepfun: "👣", openai_codex: "📝", github_copilot: "👨‍💻",
 };
 
 type ProviderDraft = Partial<{ api_key: string; api_base: string; extra_headers: string }>;
@@ -358,6 +362,29 @@ function AgentTab() {
   const [dreamMaxBatchSize, setDreamMaxBatchSize] = useState("20");
   const [dreamMaxIterations, setDreamMaxIterations] = useState("10");
 
+  // Image Generation state
+  const [imgGenEnabled, setImgGenEnabled] = useState(false);
+  const [imgGenProvider, setImgGenProvider] = useState("openrouter");
+  const [imgGenModel, setImgGenModel] = useState("openai/gpt-5.4-image-2");
+  const [imgGenAspectRatio, setImgGenAspectRatio] = useState("1:1");
+  const [imgGenImageSize, setImgGenImageSize] = useState("1K");
+  const [imgGenMaxPerTurn, setImgGenMaxPerTurn] = useState("4");
+  const [imgGenSaveDir, setImgGenSaveDir] = useState("generated");
+
+  // Providers that natively support image generation in nanobot v0.2.1
+  const IMG_GEN_PROVIDERS = new Set([
+    "openai", "openrouter", "zhipu", "stepfun", "ollama", "openai_codex", "gemini",
+  ]);
+  const IMG_GEN_DEFAULT_MODELS: Record<string, string> = {
+    openai: "dall-e-3",
+    openrouter: "openai/gpt-5.4-image-2",
+    zhipu: "cogview-3-plus",
+    stepfun: "step-image-edit-2",
+    ollama: "llava:latest",
+    openai_codex: "gpt-5.4-image-2",
+    gemini: "gemini-2.5-flash-image-preview",
+  };
+
   // Channels state
   const [sendMaxRetries, setSendMaxRetries] = useState("3");
   const [transcriptionProvider, setTranscriptionProvider] = useState("groq");
@@ -366,6 +393,19 @@ function AgentTab() {
   // 获取当前选中提供商的模型列表（必须在 useState 之后）
   const selectedProviderModels = providers?.find(p => p.name === provider)?.models ?? [];
   // [AI:END]
+
+  // v0.2.1 new AgentDefaults fields
+  const [maxConcurrentSubagents, setMaxConcurrentSubagents] = useState("1");
+  const [maxMessages, setMaxMessages] = useState("120");
+  const [sessionTtlMinutes, setSessionTtlMinutes] = useState("0");
+  const [consolidationRatio, setConsolidationRatio] = useState("0.5");
+  const [timezone, setTimezone] = useState("UTC");
+  const [botName, setBotName] = useState("nanobot");
+  const [botIcon, setBotIcon] = useState("🐈");
+  const [providerRetryMode, setProviderRetryMode] = useState("standard");
+  const [toolHintMaxLength, setToolHintMaxLength] = useState("40");
+  const [contextBlockLimit, setContextBlockLimit] = useState("");
+  const [fallbackModels, setFallbackModels] = useState<string[]>([]);
 
   if (agent && !agentInited) {
     setModel(agent.model ?? "");
@@ -406,6 +446,26 @@ function AgentTab() {
     // Channels
     setSendMaxRetries(String(agent.channels_send_max_retries ?? 3));
     setTranscriptionProvider(agent.channels_transcription_provider ?? "groq");
+    // v0.2.1 AgentDefaults fields
+    setMaxConcurrentSubagents(String(agent.max_concurrent_subagents ?? 1));
+    setMaxMessages(String(agent.max_messages ?? 120));
+    setSessionTtlMinutes(String(agent.session_ttl_minutes ?? 0));
+    setConsolidationRatio(String(agent.consolidation_ratio ?? 0.5));
+    setTimezone(agent.timezone ?? "UTC");
+    setBotName(agent.bot_name ?? "nanobot");
+    setBotIcon(agent.bot_icon ?? "🐈");
+    setProviderRetryMode(agent.provider_retry_mode ?? "standard");
+    setToolHintMaxLength(String(agent.tool_hint_max_length ?? 40));
+    setContextBlockLimit(agent.context_block_limit ? String(agent.context_block_limit) : "");
+    setFallbackModels(agent.fallback_models ?? []);
+    // Image Generation
+    setImgGenEnabled(agent.img_gen_enabled ?? false);
+    setImgGenProvider(agent.img_gen_provider ?? "openrouter");
+    setImgGenModel(agent.img_gen_model ?? "openai/gpt-5.4-image-2");
+    setImgGenAspectRatio(agent.img_gen_default_aspect_ratio ?? "1:1");
+    setImgGenImageSize(agent.img_gen_default_image_size ?? "1K");
+    setImgGenMaxPerTurn(String(agent.img_gen_max_images_per_turn ?? 4));
+    setImgGenSaveDir(agent.img_gen_save_dir ?? "generated");
     setAgentInited(true);
   }
 
@@ -419,6 +479,17 @@ function AgentTab() {
       context_window_tokens: memoryWindow ? Number(memoryWindow) : undefined,
       reasoning_effort: reasoningEffort && reasoningEffort !== "__default__" ? reasoningEffort : undefined,
       workspace: workspace || undefined,
+      max_concurrent_subagents: maxConcurrentSubagents ? Number(maxConcurrentSubagents) : undefined,
+      max_messages: maxMessages ? Number(maxMessages) : undefined,
+      session_ttl_minutes: sessionTtlMinutes ? Number(sessionTtlMinutes) : undefined,
+      consolidation_ratio: consolidationRatio ? Number(consolidationRatio) : undefined,
+      timezone: timezone || undefined,
+      bot_name: botName || undefined,
+      bot_icon: botIcon || undefined,
+      provider_retry_mode: providerRetryMode || undefined,
+      tool_hint_max_length: toolHintMaxLength ? Number(toolHintMaxLength) : undefined,
+      context_block_limit: contextBlockLimit ? Number(contextBlockLimit) : null,
+      fallback_models: fallbackModels.length > 0 ? fallbackModels : undefined,
     }, { onSuccess: () => toast.success(t("settings.saved")) });
   };
 
@@ -479,6 +550,18 @@ function AgentTab() {
     }, { onSuccess: () => toast.success(t("settings.saved")) });
   };
 
+  const handleSaveImageGen = () => {
+    updateAgent.mutate({
+      img_gen_enabled: imgGenEnabled,
+      img_gen_provider: imgGenProvider || undefined,
+      img_gen_model: imgGenModel || undefined,
+      img_gen_default_aspect_ratio: imgGenAspectRatio || undefined,
+      img_gen_default_image_size: imgGenImageSize || undefined,
+      img_gen_max_images_per_turn: imgGenMaxPerTurn ? Number(imgGenMaxPerTurn) : undefined,
+      img_gen_save_dir: imgGenSaveDir || undefined,
+    }, { onSuccess: () => toast.success(t("settings.saved")) });
+  };
+
   const handleSaveChannels = () => {
     updateAgent.mutate({
       send_progress: sendProgress,
@@ -536,7 +619,7 @@ function AgentTab() {
                     // [AI:END]
                   }}>
                     <SelectTrigger><SelectValue placeholder={t("settings.provider")} /></SelectTrigger>
-                    <SelectContent>{availableProviders.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+                    <SelectContent>{availableProviders.map((p) => <SelectItem key={p} value={p}>{p === "auto" ? `🔄 ${t("providers.auto")}` : `${PROVIDER_ICONS[p] ?? "🤖"} ${getProviderLabel(p)}`}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
                 {/* [AI:START] tool=copilot date=2026-03-12 author=chenweikang */}
@@ -588,6 +671,98 @@ function AgentTab() {
                 <div className="space-y-1">
                   <Label>{t("settings.workspace")}</Label>
                   <Input value={workspace} onChange={(e) => setWorkspace(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.maxConcurrentSubagents")}</Label>
+                  <Input type="number" min="1" max="20" value={maxConcurrentSubagents} onChange={(e) => setMaxConcurrentSubagents(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.maxMessages")}</Label>
+                  <Input type="number" min="0" value={maxMessages} onChange={(e) => setMaxMessages(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.sessionTtlMinutes")}</Label>
+                  <Input type="number" min="0" value={sessionTtlMinutes} onChange={(e) => setSessionTtlMinutes(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.consolidationRatio")}</Label>
+                  <Input type="number" step="0.05" min="0.1" max="0.95" value={consolidationRatio} onChange={(e) => setConsolidationRatio(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.timezone")}</Label>
+                  <Input value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="UTC" />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.botName")}</Label>
+                  <Input value={botName} onChange={(e) => setBotName(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.botIcon")}</Label>
+                  <Input value={botIcon} onChange={(e) => setBotIcon(e.target.value)} className="text-2xl w-16" maxLength={4} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.providerRetryMode")}</Label>
+                  <Select value={providerRetryMode} onValueChange={setProviderRetryMode}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="standard">standard</SelectItem>
+                      <SelectItem value="persistent">persistent</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.toolHintMaxLength")}</Label>
+                  <Input type="number" min="20" max="500" value={toolHintMaxLength} onChange={(e) => setToolHintMaxLength(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.contextBlockLimit")}</Label>
+                  <Input type="number" value={contextBlockLimit} onChange={(e) => setContextBlockLimit(e.target.value)} placeholder={t("settings.unlimited")} />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <Label>{t("settings.fallbackModels")}</Label>
+                  {(() => {
+                    // 收集所有已配置 provider 的模型列表
+                    const allModels: { model: string; provider: string }[] = [];
+                    (providers ?? []).filter(p => p.has_key).forEach(p => {
+                      (p.models ?? []).forEach(m => {
+                        if (!allModels.some(x => x.model === m)) {
+                          allModels.push({ model: m, provider: p.name });
+                        }
+                      });
+                    });
+                    if (allModels.length === 0) {
+                      return <p className="text-xs text-muted-foreground">{t("settings.fallbackModelsEmpty")}</p>;
+                    }
+                    const toggleModel = (m: string) => {
+                      setFallbackModels(prev =>
+                        prev.includes(m) ? prev.filter(x => x !== m) : [...prev, m]
+                      );
+                    };
+                    return (
+                      <div className="flex flex-wrap gap-1.5 border rounded-md p-2 min-h-[36px]">
+                        {allModels.map(({ model, provider }) => {
+                          const idx = fallbackModels.indexOf(model);
+                          const selected = idx >= 0;
+                          return (
+                            <button
+                              key={model}
+                              type="button"
+                              onClick={() => toggleModel(model)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-mono transition-colors ${
+                                selected
+                                  ? "bg-primary text-primary-foreground"
+                                  : "bg-muted hover:bg-muted-foreground/20"
+                              }`}
+                              title={`${getProviderLabel(provider)}`}
+                            >
+                              {selected && <span className="font-bold text-[10px]">{idx + 1}</span>}
+                              {model}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="flex justify-end sm:justify-start">
@@ -764,6 +939,75 @@ function AgentTab() {
           <div className="flex justify-end sm:justify-start">
             <Button onClick={handleSaveDream} disabled={updateAgent.isPending}>{t("settings.save")}</Button>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* ── Image Generation card ───────────────────────────────────────── */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">🎨 {t("settings.imageGeneration")}</CardTitle>
+          <CardDescription>{t("settings.imageGenerationDesc")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Switch checked={imgGenEnabled} onCheckedChange={setImgGenEnabled} id="img-gen-enable" />
+            <Label htmlFor="img-gen-enable">{t("settings.enable")}</Label>
+          </div>
+          {imgGenEnabled && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label>{t("settings.imgGenProvider")}</Label>
+                  <Select value={imgGenProvider} onValueChange={(v) => { setImgGenProvider(v); setImgGenModel(IMG_GEN_DEFAULT_MODELS[v] ?? ""); }}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(providers ?? []).filter(p => IMG_GEN_PROVIDERS.has(p.name) && p.has_key).map(p => (
+                        <SelectItem key={p.name} value={p.name}>{PROVIDER_ICONS[p.name] ?? "🤖"} {getProviderLabel(p.name)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">{t("settings.imgGenProviderHint")}</p>
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.imgGenModel")}</Label>
+                  <Input value={imgGenModel} onChange={(e) => setImgGenModel(e.target.value)} placeholder={IMG_GEN_DEFAULT_MODELS[imgGenProvider] ?? ""} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.imgGenAspectRatio")}</Label>
+                  <Select value={imgGenAspectRatio} onValueChange={setImgGenAspectRatio}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {["1:1", "4:3", "3:2", "16:9", "9:16", "2:3"].map(r => (
+                        <SelectItem key={r} value={r}>{r}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.imgGenImageSize")}</Label>
+                  <Select value={imgGenImageSize} onValueChange={setImgGenImageSize}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {["1K", "2K", "4K"].map(s => (
+                        <SelectItem key={s} value={s}>{s}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.imgGenMaxPerTurn")}</Label>
+                  <Input type="number" min="1" max="10" value={imgGenMaxPerTurn} onChange={(e) => setImgGenMaxPerTurn(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>{t("settings.imgGenSaveDir")}</Label>
+                  <Input value={imgGenSaveDir} onChange={(e) => setImgGenSaveDir(e.target.value)} />
+                </div>
+              </div>
+              <div className="flex justify-end sm:justify-start">
+                <Button onClick={handleSaveImageGen} disabled={updateAgent.isPending}>{t("settings.save")}</Button>
+              </div>
+            </>
+          )}
         </CardContent>
       </Card>
 
